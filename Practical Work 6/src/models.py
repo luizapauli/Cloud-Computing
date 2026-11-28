@@ -21,7 +21,7 @@ class Tenant(Base):
     tenant_id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
 
-class User(Base):
+class Users(Base):
     __tablename__ = "users"
 
     id_user = Column(String, primary_key=True) # receptionist_example, cleaner_example, manager_example

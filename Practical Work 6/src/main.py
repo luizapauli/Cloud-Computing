@@ -3,16 +3,21 @@ from fastapi import FastAPI, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from contextlib import asynccontextmanager
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
 
 from datetime import datetime, timedelta, timezone
-from uuid import uuid64
+from uuid import uuid4
+from pwdlib import PasswordHash
+import jwt
 from . import database, models
-
+from .seed import initial_data
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with database.engine.begin() as conn:
         await conn.run_sync(database.Base.metadata.create_all)
+    await initial_data()
     yield
     await database.engine.dispose()
 
@@ -36,11 +41,18 @@ class RoomResponse(BaseModel):
     real_checkout_date: datetime | None
     tenant_id: str
 
+    model_config = ConfigDict(from_attributes=True)
+
+class UserResponse(BaseModel):
+    id_user: str
+    tenant_id: str
+    username: str
+    role: str
 
     model_config = ConfigDict(from_attributes=True)
 
 @app.post("/rooms/checkin", response_model=RoomResponse, status_code=201)
-async def checkin_room(room: NewRoom, db: Annotated[database.AsyncSession, database.get_db()]):
+async def checkin_room(room: NewRoom, db: Annotated[AsyncSession, Depends(database.get_db)]):
     
     if room.expect_checkout_date <= room.checkin_date:
         raise HTTPException(
@@ -53,7 +65,7 @@ async def checkin_room(room: NewRoom, db: Annotated[database.AsyncSession, datab
         type_stay = 1
 
     db_room = models.Room(
-        id_room= str(uuid64()),
+        id_room= str(uuid4()),
         number_room=room.number_room,
         guest_name=room.guest_name,
         type_stay=type_stay,
@@ -70,7 +82,7 @@ async def checkin_room(room: NewRoom, db: Annotated[database.AsyncSession, datab
     return db_room
 
 @app.post("/rooms/checkout", status_code=201)
-async def checkout_room(room: RoomResponse, db: Annotated[database.AsyncSession, database.get_db()]):
+async def checkout_room(room: RoomResponse, db: Annotated[AsyncSession, Depends(database.get_db)]):
     db_room = await db.get(models.Room, room.number_room)
     if not db_room:
         return {"error": "Room not found"}
@@ -81,14 +93,14 @@ async def checkout_room(room: RoomResponse, db: Annotated[database.AsyncSession,
     return db_room
 
 @app.get("/rooms/", response_model=list[RoomResponse])
-async def get_rooms(db: Annotated[database.AsyncSession, database.get_db()]):
+async def get_rooms(db: Annotated[AsyncSession, Depends(database.get_db)]):
     #FALTA FILTRAR POR TENANT ID
     result = await db.execute(models.Room.__table__.select())
     rooms = result.scalars().all()
     return rooms
 
 @app.get("/rooms/cleaningSchedule", response_model=RoomResponse)
-async def get_cleaning_schedule(db: Annotated[database.AsyncSession, database.get_db()]):
+async def get_cleaning_schedule(db: Annotated[AsyncSession, Depends(database.get_db)]):
     now = datetime.now(timezone.utc)
     cleaning_threshold = now - timedelta(days=14)
 
@@ -103,7 +115,7 @@ async def get_cleaning_schedule(db: Annotated[database.AsyncSession, database.ge
     return rooms_to_clean
 
 @app.post("/rooms/cleaned", status_code=201)
-async def mark_room_cleaned(room: RoomResponse, db: Annotated[database.AsyncSession, database.get_db()]):
+async def mark_room_cleaned(room: RoomResponse, db: Annotated[AsyncSession, Depends(database.get_db)]):
     db_room = await db.get(models.Room, room.number_room)
     if not db_room:
         return {"error": "Room not found"}
@@ -114,7 +126,7 @@ async def mark_room_cleaned(room: RoomResponse, db: Annotated[database.AsyncSess
     return db_room
 
 @app.delete("/rooms/{room_id}", status_code=204)
-async def delete_room(db: Annotated[database.AsyncSession, database.get_db()]):
+async def delete_room(db: Annotated[AsyncSession, Depends(database.get_db)]):
     now =datetime.now(timezone.utc)
     db_room = await db.get(models.Room, real_checkout_date= now - timedelta(days=1))
     if not db_room:
@@ -123,3 +135,12 @@ async def delete_room(db: Annotated[database.AsyncSession, database.get_db()]):
     await db.delete(db_room)
     await db.commit()
     return {"message": "Room deleted successfully"}
+
+@app.get("/users/", response_model=list[UserResponse])
+async def get_users(
+    db: Annotated[AsyncSession, Depends(database.get_db)]
+):
+    result = await db.execute(select(models.Users))
+    users = result.scalars().all()
+
+    return users
