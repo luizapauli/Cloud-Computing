@@ -40,7 +40,7 @@ class RoomResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 @app.post("/rooms/checkin", response_model=RoomResponse, status_code=201)
-async def check_in_room(room: NewRoom, db: Annotated[database.AsyncSession, database.get_db()]):
+async def checkin_room(room: NewRoom, db: Annotated[database.AsyncSession, database.get_db()]):
     
     if room.expect_checkout_date <= room.checkin_date:
         raise HTTPException(
@@ -70,7 +70,7 @@ async def check_in_room(room: NewRoom, db: Annotated[database.AsyncSession, data
     return db_room
 
 @app.post("/rooms/checkout", status_code=201)
-async def check_out_room(room: RoomResponse, db: Annotated[database.AsyncSession, database.get_db()]):
+async def checkout_room(room: RoomResponse, db: Annotated[database.AsyncSession, database.get_db()]):
     db_room = await db.get(models.Room, room.number_room)
     if not db_room:
         return {"error": "Room not found"}
@@ -112,3 +112,14 @@ async def mark_room_cleaned(room: RoomResponse, db: Annotated[database.AsyncSess
     await db.commit()
     await db.refresh(db_room)
     return db_room
+
+@app.delete("/rooms/{room_id}", status_code=204)
+async def delete_room(db: Annotated[database.AsyncSession, database.get_db()]):
+    now =datetime.now(timezone.utc)
+    db_room = await db.get(models.Room, real_checkout_date= now - timedelta(days=1))
+    if not db_room:
+        raise HTTPException(status_code=404, detail="Room not found")
+    
+    await db.delete(db_room)
+    await db.commit()
+    return {"message": "Room deleted successfully"}
