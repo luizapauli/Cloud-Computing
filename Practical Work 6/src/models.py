@@ -12,4 +12,5 @@ class Room(Base):
     checkin_date = Column(DateTime, nullable=False)
     last_cleaning = Column(DateTime, nullable=False)
     expect_checkout_date = Column(DateTime, nullable=False)
+    real_checkout_date = Column(DateTime, nullable=True)
     tenant_id = Column(String, nullable=False, index=True)
