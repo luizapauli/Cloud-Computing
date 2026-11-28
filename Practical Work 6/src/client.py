@@ -3,6 +3,22 @@ from datetime import datetime
 
 id_room:int = 0
 
+def login():
+    username = input("Username: ")
+    password = input("Password: ")
+
+    response = requests.post("http://localhost:8000/login",
+                             json={"username": username,
+                                   "password": password})
+    print(response.status_code)
+    if response.status_code == 200:
+        token = response.json()["access_token"]
+        print("Login successful. Access token:", token)
+        return token
+    else:
+        print("Login failed. Please check your credentials.")
+        return None
+
 
 def check_in():
     print("Insert information about the room:")

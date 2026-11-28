@@ -64,13 +64,13 @@ class LoginRequest(BaseModel):
 async def authenticate_user(username: str, password: str, db: AsyncSession):
     result = await db.execute(select(models.Users).where(models.Users.username == username))
 
-    user = result.scalar().first()
+    user = result.scalars().first()
     if user is None: return None
     if not password_hash.verify(password, user.password): return None
     return user
 
-async def create_access_token(user: models.User):
-    expire = datetime.now(timezone.utc) + timedelta(minutes - ACCESS_TOKEN_EXPIRE_MINUTES)
+async def create_access_token(user: models.Users):
+    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 
     payload = {
         "sub": user.id_user,
@@ -81,6 +81,16 @@ async def create_access_token(user: models.User):
 
     token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
     return token
+
+@app.post("/login")
+async def login(credential:LoginRequest, db: Annotated[AsyncSession, Depends(database.get_db)]):
+    user = await authenticate_user(credential.username, credential.password, db)
+    if user is None:
+        raise HTTPException(status_code=401,
+                            detail="Invalid username or password")
+    access_token = await create_access_token(user)
+    return {"access_token": access_token,
+            "token_type": "bearer"}
 
 @app.post("/rooms/checkin", response_model=RoomResponse, status_code=201)
 async def checkin_room(room: NewRoom, db: Annotated[AsyncSession, Depends(database.get_db)]):
