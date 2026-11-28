@@ -1,0 +1,114 @@
+from typing import Annotated
+from fastapi import FastAPI, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
+from contextlib import asynccontextmanager
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from datetime import datetime, timedelta, timezone
+from uuid import uuid64
+from . import database, models
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with database.engine.begin() as conn:
+        await conn.run_sync(database.Base.metadata.create_all)
+    yield
+    await database.engine.dispose()
+
+app = FastAPI(lifespan=lifespan)
+
+
+class NewRoom(BaseModel):
+    number_room: int
+    guest_name: str 
+    checkin_date: datetime
+    expect_checkout_date: datetime
+
+class RoomResponse(BaseModel):
+    id_room: str
+    number_room: int
+    guest_name: str 
+    type_stay: int # 0: short stay; 1: long stay
+    checkin_date: datetime
+    last_cleaning: datetime
+    expect_checkout_date: datetime
+    real_checkout_date: datetime | None
+    tenant_id: str
+
+
+    model_config = ConfigDict(from_attributes=True)
+
+@app.post("/rooms/checkin", response_model=RoomResponse, status_code=201)
+async def check_in_room(room: NewRoom, db: Annotated[database.AsyncSession, database.get_db()]):
+    
+    if room.expect_checkout_date <= room.checkin_date:
+        raise HTTPException(
+            status_code = 400,
+            detail = "Check-out date must be after check-in date"
+        )
+    if room.expect_checkout_date - room.checkin_date <= timedelta(days=14):
+        type_stay = 0
+    else:
+        type_stay = 1
+
+    db_room = models.Room(
+        id_room= str(uuid64()),
+        number_room=room.number_room,
+        guest_name=room.guest_name,
+        type_stay=type_stay,
+        checkin_date=room.checkin_date,
+        last_cleaning=room.checkin_date,
+        expect_checkout_date=room.expect_checkout_date,
+        real_checkout_date=None,
+        tenant_id=None,
+    )
+
+    db.add(db_room)
+    await db.commit()
+    await db.refresh(db_room)
+    return db_room
+
+@app.post("/rooms/checkout", status_code=201)
+async def check_out_room(room: RoomResponse, db: Annotated[database.AsyncSession, database.get_db()]):
+    db_room = await db.get(models.Room, room.number_room)
+    if not db_room:
+        return {"error": "Room not found"}
+    
+    db_room.real_checkout_date = datetime.now()
+    await db.commit()
+    await db.refresh(db_room)
+    return db_room
+
+@app.get("/rooms/", response_model=list[RoomResponse])
+async def get_rooms(db: Annotated[database.AsyncSession, database.get_db()]):
+    #FALTA FILTRAR POR TENANT ID
+    result = await db.execute(models.Room.__table__.select())
+    rooms = result.scalars().all()
+    return rooms
+
+@app.get("/rooms/cleaningSchedule", response_model=RoomResponse)
+async def get_cleaning_schedule(db: Annotated[database.AsyncSession, database.get_db()]):
+    now = datetime.now(timezone.utc)
+    cleaning_threshold = now - timedelta(days=14)
+
+    result = await db.execute(
+        models.Room.__table__.select().where(models.Room.last_cleaning == cleaning_threshold)
+    )
+    rooms_to_clean = result.scalars().all()
+
+    if not rooms_to_clean:
+        raise HTTPException(status_code=404, detail="No rooms require cleaning.")
+
+    return rooms_to_clean
+
+@app.post("/rooms/cleaned", status_code=201)
+async def mark_room_cleaned(room: RoomResponse, db: Annotated[database.AsyncSession, database.get_db()]):
+    db_room = await db.get(models.Room, room.number_room)
+    if not db_room:
+        return {"error": "Room not found"}
+    
+    db_room.last_cleaning = datetime.now()
+    await db.commit()
+    await db.refresh(db_room)
+    return db_room
