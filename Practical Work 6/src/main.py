@@ -13,6 +13,12 @@ import jwt
 from . import database, models
 from .seed import initial_data
 
+password_hash = PasswordHash.recommended()
+
+SECRET_KEY = "your_secret_key"
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 60
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with database.engine.begin() as conn:
@@ -50,6 +56,31 @@ class UserResponse(BaseModel):
     role: str
 
     model_config = ConfigDict(from_attributes=True)
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+async def authenticate_user(username: str, password: str, db: AsyncSession):
+    result = await db.execute(select(models.Users).where(models.Users.username == username))
+
+    user = result.scalar().first()
+    if user is None: return None
+    if not password_hash.verify(password, user.password): return None
+    return user
+
+async def create_access_token(user: models.User):
+    expire = datetime.now(timezone.utc) + timedelta(minutes - ACCESS_TOKEN_EXPIRE_MINUTES)
+
+    payload = {
+        "sub": user.id_user,
+        "tenant_id": user.tenant_id,
+        "role": user.role,
+        "exp": expire
+    }
+
+    token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+    return token
 
 @app.post("/rooms/checkin", response_model=RoomResponse, status_code=201)
 async def checkin_room(room: NewRoom, db: Annotated[AsyncSession, Depends(database.get_db)]):
