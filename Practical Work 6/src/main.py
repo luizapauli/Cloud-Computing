@@ -3,7 +3,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from contextlib import asynccontextmanager
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, or_, and_, func
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 
@@ -21,6 +21,13 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
 security = HTTPBearer()
+
+PLAN_LIMITS = {
+    1: 50,    # Standard
+    2: 100,   # Standard+
+    3: 500,   # Business
+    4: None   # Luxury (unlimited)
+}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -115,7 +122,33 @@ async def get_current_user(db: Annotated[AsyncSession, Depends(database.get_db)]
         raise HTTPException(status_code=401, detail="User not found")
 
     return current_user
-    
+
+async def check_plan_limit(db: AsyncSession,
+                           current_user: models.Users):
+    tenant = await db.get(models.Tenant,
+                          current_user.tenant_id)
+
+    if tenant is None:
+        raise HTTPException(status_code=404,
+                            detail="Tenant not found")
+
+    plan_limit = PLAN_LIMITS.get(tenant.plan)
+
+    if plan_limit is None:
+        return
+
+    result = await db.execute(select(func.count(models.Room.id_room)).where(
+        models.Room.tenant_id == current_user.tenant_id
+        )
+    )
+
+    room_count = result.scalar_one()
+
+    if room_count >= plan_limit:
+        raise HTTPException(status_code=403,
+                            detail="Room limit reached. Upgrade your plan."
+                            )
+
 @app.post("/login")
 async def login(credentials:LoginRequest, db: Annotated[AsyncSession, Depends(database.get_db)]):
     user = await authenticate_user(credentials.username, credentials.password, db)
@@ -126,7 +159,7 @@ async def login(credentials:LoginRequest, db: Annotated[AsyncSession, Depends(da
     return {"access_token": access_token,
             "token_type": "bearer"}
 
-#FALTA VERIFICAR O PLANO DO TENANT PARA VER SE PODE FAZER CHECKIN
+
 @app.post("/rooms/checkin", response_model=RoomResponse, status_code=201)
 async def checkin_room(room: NewRoom,
                        db: Annotated[AsyncSession, Depends(database.get_db)],
@@ -137,6 +170,9 @@ async def checkin_room(room: NewRoom,
             status_code = 400,
             detail = "Check-out date must be after check-in date"
         )
+    
+    await check_plan_limit(db, current_user)
+
     if room.expect_checkout_date - room.checkin_date <= timedelta(days=14):
         type_stay = 0
     else:
@@ -205,7 +241,6 @@ async def get_rooms(
     rooms = result.scalars().all()
     return rooms
 
-#FALTA VERIFICAR ESTADIAS CURTAS
 @app.get("/rooms/cleaningSchedule", response_model=list[RoomResponse])
 async def get_cleaning_schedule(db: Annotated[AsyncSession, Depends(database.get_db)],
                                 current_user: Annotated[models.Users, Depends(get_current_user)]):
@@ -214,9 +249,18 @@ async def get_cleaning_schedule(db: Annotated[AsyncSession, Depends(database.get
 
     result = await db.execute(select(models.Room).where(
                     models.Room.tenant_id == current_user.tenant_id,
-                    models.Room.real_checkout_date.is_(None),
-                    models.Room.last_cleaning <= cleaning_threshold)
+                    or_(
+                        and_(
+                            models.Room.real_checkout_date.is_(None),
+                            models.Room.last_cleaning <= cleaning_threshold
+                        ),
+                        and_(
+                            models.Room.real_checkout_date.is_not(None),
+                            models.Room.last_cleaning < models.Room.real_checkout_date
+                        )
                     )
+                ).order_by(models.Room.type_stay.asc())
+            )
     rooms_to_clean = result.scalars().all()
 
     if not rooms_to_clean:
@@ -231,8 +275,7 @@ async def mark_room_cleaned(room_number: int,
     
     db_room = await db.execute(select(models.Room).where(
         models.Room.tenant_id == current_user.tenant_id,
-        models.Room.number_room == room_number,
-        models.Room.real_checkout_date.is_(None))
+        models.Room.number_room == room_number)
     )
     db_room = db_room.scalars().first()
 
@@ -243,23 +286,6 @@ async def mark_room_cleaned(room_number: int,
     await db.commit()
     await db.refresh(db_room)
     return db_room
-
-# @app.delete("/rooms", status_code=204)
-# async def delete_room(db: Annotated[AsyncSession, Depends(database.get_db)],
-#                       current_user: Annotated[models.Users, Depends(get_current_user)]):
-#     checkout_threshold = datetime.now(timezone.utc) - timedelta(days=1)
-
-#     db_room = await db.execute(select(models.Room).where(
-#         models.Room.tenant_id == current_user.tenant_id,
-#         models.Room.real_checkout_date <= checkout_threshold))
-    
-#     db_room = db_room.scalars().all()
-
-#     for room in db_room:
-#         await db.delete(room)
-
-#     await db.commit()
-#     return None
 
 @app.get("/users", response_model=list[UserResponse])
 async def get_users(db: Annotated[AsyncSession, Depends(database.get_db)],

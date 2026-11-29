@@ -20,6 +20,8 @@ class Tenant(Base):
 
     tenant_id = Column(String, primary_key=True)
     name = Column(String, nullable=False)
+    plan = Column(Integer, nullable=False)  
+        # 01: Standard, 02: Standard+, 03: Business, 04: Luxury
 
 class Users(Base):
     __tablename__ = "users"
