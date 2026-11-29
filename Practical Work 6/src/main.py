@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict
 from contextlib import asynccontextmanager
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,8 @@ password_hash = PasswordHash.recommended()
 SECRET_KEY = "your_secret_key"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
+
+security = HTTPBearer()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -81,6 +84,31 @@ async def create_access_token(user: models.Users):
 
     token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
     return token
+
+async def get_current_user(db: Annotated[AsyncSession, Depends(database.get_db)], credentials: HTTPAuthorizationCredentials = Depends(security)):
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token has expired")
+    
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    current_user_id = payload.get("sub")
+    if current_user_id is None:
+        raise HTTPException(status_code=401, detail="Invalid token: missing user ID")
+
+    result = await db.execute(select(models.Users).where(models.Users.id_user == current_user_id))
+
+    current_user = result.scalars().first()
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+
+    return current_user
+    
 
 @app.post("/login")
 async def login(credential:LoginRequest, db: Annotated[AsyncSession, Depends(database.get_db)]):
