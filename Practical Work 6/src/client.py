@@ -14,10 +14,10 @@ def login():
     print(response.status_code)
     if response.status_code == 200:
         ACCESS_TOKEN = response.json()["access_token"]
-        print("Login successful.")
+        print("Login successful.\n")
         return True
     else:
-        print("Login failed. Please check your credentials.")
+        print("Login failed. Please check your credentials.\n")
         return None
 
 
@@ -151,7 +151,7 @@ def main():
     help()
 
     if not login():
-        print("Failed to log in. Exiting...")
+        print("Exiting...")
         return
 
     while True:
