@@ -165,11 +165,6 @@ async def checkin_room(room: NewRoom,
                        db: Annotated[AsyncSession, Depends(database.get_db)],
                        current_user: Annotated[models.Users, Depends(get_current_user)]):
     
-    if room.expect_checkout_date <= room.checkin_date:
-        raise HTTPException(
-            status_code = 400,
-            detail = "Check-out date must be after check-in date"
-        )
     
     await check_plan_limit(db, current_user)
 
