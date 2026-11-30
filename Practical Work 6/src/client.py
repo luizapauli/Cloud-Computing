@@ -1,4 +1,5 @@
 import requests
+import re
 from datetime import datetime
 
 ACCESS_TOKEN: str | None = None
@@ -21,48 +22,64 @@ def login():
         return None
 
 
+def read_date(prompt):
+    current_year = datetime.now().year
+
+    while True:
+        date_input = input(prompt)
+
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_input):
+            print("Error: Use the format AAAA-MM-DD.")
+            continue
+
+        try:
+            date_value = datetime.strptime(date_input, "%Y-%m-%d")
+        except ValueError:
+            print("Error: Invalid month or day.")
+            continue
+
+        if date_value.year < current_year or date_value.year >= current_year + 2:
+            print(f"Error: Year must be between {current_year} and {current_year + 1}.")
+            continue
+
+        return date_value
 
 def check_in():
-    print("Insert information about the room:\n")
+    print("Insert information about the room:")
 
     while True:
         try:
             number_room = int(input("Room Number: "))
+
             if number_room <= 0:
-                print("Error: Room number must be a positive integer.\n")
+                print("Error: Room number must be a positive integer.")
                 continue
+
             break
         except ValueError:
-            print("Error: Please enter a valid integer.\n")
+            print("Error: Please enter a valid integer.")
 
     while True:
         guest_name = input("Guest Name: ").strip()
+
         if not guest_name:
-            print("Error: Guest name cannot be empty.\n")
-            continue
-        break
+            print("Error: Guest name cannot be empty.")
+        elif any(char.isdigit() for char in guest_name):
+            print("Error: Guest name cannot contain numbers.")
+        else:
+            break
+
+    checkin_date = read_date("Check-in Date (AAAA-MM-DD): ")
 
     while True:
-        try:
-            checkin_date = datetime.strptime(
-                input("Check-in Date (AAAA-MM-DD): "), "%Y-%m-%d"
-            )
-            break
-        except ValueError:
-            print("Error: Invalid date. Use AAAA-MM-DD.\n")
+        expect_checkout_date = read_date(
+            "Expected Check-out Date (AAAA-MM-DD): "
+        )
 
-    while True:
-        try:
-            expect_checkout_date = datetime.strptime(
-                input("Expected Check-out Date (AAAA-MM-DD): "), "%Y-%m-%d"
-            )
-
-            if expect_checkout_date <= checkin_date:
-                print("Error: Check-out date must be after check-in date.\n")
-                continue
+        if expect_checkout_date <= checkin_date:
+            print("Error: Check-out date must be after check-in date.")
+        else:
             break
-        except ValueError:
-            print("Error: Invalid date. Use AAAA-MM-DD.\n")
 
     room_data = {
         "number_room": number_room,
@@ -76,8 +93,9 @@ def check_in():
     response = requests.post("http://localhost:8000/rooms/checkin",
                              json=room_data, headers=headers)
 
-    print("HTTP Status Code: " + str(response.status_code) + "\n")
+    print(response.status_code)
     print(response.json())
+
 
 
 def check_out():
