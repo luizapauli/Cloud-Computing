@@ -88,6 +88,17 @@ async def initial_data():
                 real_checkout_date=None,
                 tenant_id="tenant_A"
             ))
+            db.add(models.Room(
+                id_room="seed_room_105",
+                number_room=105,
+                guest_name="Guest Long Stay",
+                type_stay=1,
+                checkin_date=now - timedelta(days=40),
+                last_cleaning=now - timedelta(days=15),
+                expect_checkout_date=now + timedelta(days=20),
+                real_checkout_date=None,
+                tenant_id="tenant_A"
+            ))
 
         # 2. Short stay with checkout today.
 
@@ -100,6 +111,28 @@ async def initial_data():
             db.add(models.Room(
                 id_room="seed_room_02",
                 number_room=102,
+                guest_name="Guest Short Stay",
+                type_stay=0,
+                checkin_date=now - timedelta(days=5),
+                last_cleaning=now - timedelta(days=5),
+                expect_checkout_date=now,
+                real_checkout_date=now,
+                tenant_id="tenant_A"
+            ))
+            db.add(models.Room(
+                id_room="seed_room_103",
+                number_room=103,
+                guest_name="Guest Short Stay",
+                type_stay=0,
+                checkin_date=now - timedelta(days=5),
+                last_cleaning=now - timedelta(days=5),
+                expect_checkout_date=now,
+                real_checkout_date=now,
+                tenant_id="tenant_A"
+            ))
+            db.add(models.Room(
+                id_room="seed_room_104",
+                number_room=104,
                 guest_name="Guest Short Stay",
                 type_stay=0,
                 checkin_date=now - timedelta(days=5),
