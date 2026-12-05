@@ -2,7 +2,7 @@
 # Apart-Hotel SaaS
 
 A multi-tenant SaaS application for managing room cleaning schedules in apart-hotels, developed with FastAPI, SQLAlchemy, SQLite, and Docker. The application supports multiple tenants with isolated data. Each tenant can only access its own rooms and users.
-> **_NOTE:_**  _Created as a task for the Cloud Computing subjet at ITMO University._
+> **_NOTE:_**  _Created as a task for the Cloud Computing subject at ITMO University._
 ## 1. Requirements
 
 The following instructions assume an Ubuntu Linux environment.
@@ -184,4 +184,4 @@ The database volume remains intact even after the container is removed. Starting
 - Multiple access permissions per user role;
 - Complete input validation;
 - Interface.
-> **_NOTE:_** _Features not included due to the focus of the practical work and lack of sufficient time for implementation_
+> **_NOTE:_** _Features not included due to the focus of the practical work._
