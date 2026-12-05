@@ -11,7 +11,7 @@ case "$1" in
         
         docker run --rm \
             -v "$VOLUME":/source:ro \
-            -v $(pwd)/"$BACKUP_DIR":/backup \
+            -v "$(pwd)/$BACKUP_DIR:/backup" \
             alpine \
             tar -czf /backup/backup.tar.gz -C /source
         ;;
